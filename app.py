@@ -18,7 +18,6 @@ st.set_page_config(
 def get_session_state():
     if 'inputs' not in st.session_state:
         st.session_state['inputs'] = {
-            'api_key': settings.openai_api_key or '',
             'style': PromptStyle.INSTRUCTIONAL,
             'context': '',
             'prompt': '',
@@ -26,12 +25,16 @@ def get_session_state():
         }
     return st.session_state['inputs']
 
-async def refine_prompt_async(api_key: str, style: PromptStyle, context: str, prompt: str) -> str:
+async def refine_prompt_async(style: PromptStyle, context: str, prompt: str) -> str:
     try:
-        service = PromptService(api_key)
+        service = PromptService()
+        if not service.api_key:
+             raise PromptEngineeringError("OpenAI API key not found in environment variables.")
         return await service.refine_prompt(prompt, style, context)
     except PromptEngineeringError as e:
         logger.error(f"Prompt engineering error: {str(e)}")
+        if "environment variables" in str(e):
+            return "Error: OpenAI API key is not configured on the server."
         return f"Error: {str(e)}"
     except Exception as e:
         logger.error(f"Unexpected error: {str(e)}")
@@ -45,36 +48,27 @@ def main():
 
     # Main form
     with st.form("prompt_form"):
-        api_key = st.text_input(
-            "OpenAI API Key", 
-            type="password",
-            value=inputs['api_key'],
-            help="Your API key will not be stored or shared"
-        )
-        
         style = st.selectbox(
             "Prompt Style",
             options=[style.value for style in PromptStyle],
-            index=[style.value for style in PromptStyle].index(inputs['style'])
+            index=[style.value for style in PromptStyle].index(inputs.get('style', PromptStyle.INSTRUCTIONAL))
         )
-        
+
         context = st.text_area(
             "Context or Goal",
-            value=inputs['context'],
+            value=inputs.get('context', ''),
             height=80,
             help="Provide additional context to guide the prompt refinement"
         )
-        
+
         prompt = st.text_area(
             "Initial Prompt to Refine",
-            value=inputs['prompt'],
+            value=inputs.get('prompt', ''),
             height=80
         )
-        
+
         submitted = st.form_submit_button("Submit")
 
-    # Updated session state w/ refined prompt
-    inputs['api_key'] = api_key
     inputs['style'] = style
     inputs['context'] = context
     inputs['prompt'] = prompt
@@ -83,35 +77,36 @@ def main():
     st.subheader("Refined Prompt")
 
     if submitted:
-        if not api_key:
-            st.warning("Please enter your OpenAI API key.")
-            return
         if not prompt.strip():
             st.warning("Please enter an initial prompt to refine.")
+            inputs['refined'] = ''
+            st.session_state['inputs'] = inputs
+            st.rerun()
             return
 
         with st.spinner("Refining your prompt..."):
             refined = asyncio.run(refine_prompt_async(
-                api_key,
                 PromptStyle(style),
                 context,
                 prompt
             ))
-            
+
         inputs['refined'] = refined
         st.session_state['inputs'] = inputs
-        
-        if not refined.startswith("Error"):
+
+        if refined.startswith("Error:"):
+            st.error(refined)
+        else:
             st.success("Prompt refined successfully!")
-            
+
         st.text_area(
             "",
             value=refined,
             height=120,
             key="refined_output"
         )
-        
-        if refined and not refined.startswith("Error"):
+
+        if refined and not refined.startswith("Error:"):
             st.download_button(
                 "Download Refined Prompt",
                 refined,
@@ -124,14 +119,17 @@ def main():
                 "",
                 value=inputs['refined'],
                 height=120,
-                key="refined_output"
+                key="refined_output_persist"
             )
-            st.download_button(
-                "Download Refined Prompt",
-                inputs['refined'],
-                file_name="refined_prompt.txt",
-                mime="text/plain"
-            )
+            if not inputs['refined'].startswith("Error:"):
+                st.download_button(
+                    "Download Refined Prompt",
+                    inputs['refined'],
+                    file_name="refined_prompt.txt",
+                    mime="text/plain",
+                    key="download_button_persist"
+                )
+
 
 if __name__ == "__main__":
     main()
