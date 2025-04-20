@@ -1,0 +1,10 @@
+streamlit
+openai
+python-dotenv
+pydantic
+loguru
+pytest
+mypy
+black
+flake8
+python-json-logger
