@@ -73,7 +73,7 @@ def main():
         
         submitted = st.form_submit_button("Submit")
 
-    # Update session state
+    # Updated session state w/ refined prompt
     inputs['api_key'] = api_key
     inputs['style'] = style
     inputs['context'] = context
